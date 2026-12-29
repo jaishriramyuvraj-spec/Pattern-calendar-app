@@ -1,0 +1,1255 @@
+```html
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>पैटर्न ग्रुप कैलेंडर एनालाइज़र</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans Devanagari"', "Inter", "sans-serif"],
+            mono: ["Inter", "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #f8fafc;
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+
+    #calendarTable {
+      table-layout: fixed;
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    #calendarTable th,
+    #calendarTable td {
+      border: 1px solid #cbd5e1;
+      padding: 3px 1px;
+      text-align: center;
+      vertical-align: middle;
+      overflow: hidden;
+      white-space: nowrap;
+      position: relative;
+    }
+
+    #calendarTable thead th {
+      background-color: #334155;
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 6px 1px;
+      position: sticky;
+      top: 0;
+      z-index: 25;
+    }
+
+    .col-date {
+      width: 20%;
+      font-size: 9.5px;
+      font-weight: 600;
+      background-color: #f1f5f9;
+      color: #1e293b;
+    }
+    .col-day {
+      width: 11.42%;
+      font-size: 11px;
+      height: 28px;
+    }
+
+    @media (min-width: 640px) {
+      .col-date {
+        font-size: 11px;
+      }
+      .col-day {
+        font-size: 12.5px;
+        height: 32px;
+      }
+      #calendarTable thead th {
+        font-size: 12px;
+        padding: 7px 2px;
+      }
+    }
+
+    .locked-cell {
+      background-color: #d1d5db !important;
+      color: transparent !important;
+      cursor: not-allowed !important;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .rel-match-cell {
+      background-color: #fef08a !important;
+      color: #854d0e !important;
+      font-weight: 700;
+      box-shadow: inset 0 0 0 1.5px #eab308;
+    }
+
+    .manual-a-cell {
+      background-color: #dbeafe !important;
+      color: #1e3a8a !important;
+      font-weight: 700;
+      box-shadow: inset 0 0 0 1.5px #2563eb;
+    }
+
+    .manual-b-cell {
+      background-color: #fce7f3 !important;
+      color: #831843 !important;
+      font-weight: 700;
+      box-shadow: inset 0 0 0 1.5px #db2777;
+    }
+
+    .streak-filter-cell {
+      background-color: #ede9fe !important;
+      color: #4c1d95 !important;
+      font-weight: 700;
+      box-shadow: inset 0 0 0 1.5px #7c3aed;
+    }
+
+    .active-cursor-cell {
+      outline: 2.5px solid #2563eb !important;
+      outline-offset: -2px;
+      background-color: #eff6ff !important;
+      z-index: 12;
+    }
+
+    @keyframes jumpPulse {
+      0% { box-shadow: inset 0 0 0 3px #2563eb; background-color: #dbeafe; }
+      50% { box-shadow: inset 0 0 0 3px #3b82f6; background-color: #bfdbfe; }
+      100% { box-shadow: inset 0 0 0 0px transparent; }
+    }
+    .jump-highlight td {
+      animation: jumpPulse 2s ease-out;
+    }
+
+    .table-scroll-wrap {
+      max-height: 62vh;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      scroll-behavior: smooth;
+      position: relative;
+    }
+
+    .table-canvas-stage {
+      position: relative;
+      width: 100%;
+    }
+
+    #relationLinesSvg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 18;
+    }
+
+    #mobileKeypadInput {
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      width: 2px;
+      height: 2px;
+      opacity: 0.01;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <input id="mobileKeypadInput" type="tel" inputmode="numeric" maxlength="2" autocomplete="off" />
+
+  <div class="max-w-5xl mx-auto px-2 sm:px-4 py-2 sm:py-3.5 space-y-2.5">
+
+    <!-- 1. कॉम्पैक्ट टॉप कंट्रोल बार -->
+    <header class="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-sm space-y-2">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <select
+          id="sourceSelect"
+          aria-label="रिकॉर्ड स्रोत चुनें"
+          class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500"
+        >
+          <option value="This">This</option>
+          <option value="Dil">Dil</option>
+          <option value="shree Ram">shree Ram</option>
+          <option value="fan">fan</option>
+          <option value="gaj">gaj</option>
+          <option value="street">street</option>
+        </select>
+
+        <select
+          id="yearSelect"
+          aria-label="विशेष वर्ष चुनें"
+          class="rounded-lg border border-blue-500 bg-blue-50 px-2 py-1.5 text-xs sm:text-sm font-semibold text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        ></select>
+
+        <button
+          id="allYearsBtn"
+          type="button"
+          class="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer"
+        >
+          1990–2050 (All)
+        </button>
+
+        <select
+          id="compareScopeSelect"
+          aria-label="तुलना मोड"
+          class="rounded-lg border border-indigo-300 bg-indigo-50 px-2 py-1.5 text-xs font-semibold text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+          <option value="yearly">Compare: Yearly</option>
+          <option value="monthly">Compare: Monthly</option>
+        </select>
+
+        <button
+          id="autoFillToggleBtn"
+          type="button"
+          class="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer"
+        >
+          Auto-Fill: ON
+        </button>
+
+        <button
+          id="linesToggleBtn"
+          type="button"
+          class="rounded-lg bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer"
+        >
+          Lines: ON
+        </button>
+
+        <button
+          id="pasteBtn"
+          type="button"
+          class="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer"
+        >
+          Smart Paste
+        </button>
+
+        <button
+          id="deleteCellBtn"
+          type="button"
+          class="rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer"
+          title="चुने हुए बॉक्स का नंबर हटाएँ"
+        >
+          Delete
+        </button>
+
+        <button
+          id="copyBtn"
+          type="button"
+          class="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2 py-1.5 text-xs font-semibold transition cursor-pointer"
+        >
+          कॉपी
+        </button>
+        <button
+          id="backupBtn"
+          type="button"
+          class="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2 py-1.5 text-xs font-semibold transition cursor-pointer"
+        >
+          Backup
+        </button>
+        <button
+          id="importBtn"
+          type="button"
+          class="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2 py-1.5 text-xs font-semibold transition cursor-pointer"
+        >
+          Import
+        </button>
+        <input id="importFileInput" type="file" accept="application/json,.json" class="hidden" />
+      </div>
+
+      <!-- दूसरी लाइन: रिलेशन मैच बॉक्स, भरे हुए रिकॉर्ड, Pair / Trial बॉक्स, खोज इनपुट -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            id="relationMatchBoxBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950 transition cursor-pointer"
+            title="क्लिक करें: Manual Match पैनल खोलें"
+          >
+            <span>रिलेशन मैच:</span>
+            <strong id="matchingCountVal" class="font-mono text-amber-700">0</strong>
+            <span class="text-[10px] bg-amber-200/80 px-1.5 py-0.5 rounded">Manual ▾</span>
+          </button>
+
+          <span class="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-700">
+            भरे हुए: <strong id="filledCountVal" class="font-mono text-blue-700">0</strong>
+          </span>
+
+          <button
+            id="pairTrialToggleBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-violet-400 bg-violet-50 hover:bg-violet-100 px-2.5 py-1 text-xs font-semibold text-violet-950 transition cursor-pointer"
+            title="क्लिक करें: Year/Month में Pair और Trial देखें"
+          >
+            <span>Pair / Trial:</span>
+            <strong id="pairTrialCountVal" class="font-mono text-violet-700">0</strong>
+            <span class="text-[10px] bg-violet-200/80 px-1.5 py-0.5 rounded">देखें ▾</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1">
+          <label for="targetNumberInput" class="text-xs font-semibold text-slate-600">खोजें:</label>
+          <input
+            id="targetNumberInput"
+            type="text"
+            maxlength="2"
+            inputmode="numeric"
+            value="80"
+            class="w-10 rounded border border-slate-300 bg-white px-1 py-0.5 text-center font-mono text-xs sm:text-sm font-bold text-amber-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+          />
+          <span id="groupIdBadge" class="font-mono text-[11px] font-bold text-slate-800 bg-amber-200 px-1.5 py-0.5 rounded">
+            G:03
+          </span>
+        </div>
+      </div>
+
+      <!-- Pair / Trial Inspector पैनल (Year & Month फ़िल्टर के साथ) -->
+      <div id="pairTrialPanel" class="hidden rounded-xl border border-violet-300 bg-violet-50/60 p-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs font-bold text-violet-950">Pair / Trial (बिना गैप):</span>
+            <button
+              type="button"
+              data-streak-mode="all"
+              class="streak-mode-btn rounded border border-violet-500 bg-violet-600 text-white px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              data-streak-mode="pair"
+              class="streak-mode-btn rounded border border-violet-300 bg-white hover:bg-violet-100 text-violet-900 px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+            >
+              Pair (2x)
+            </button>
+            <button
+              type="button"
+              data-streak-mode="trial"
+              class="streak-mode-btn rounded border border-violet-300 bg-white hover:bg-violet-100 text-violet-900 px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+            >
+              Trial (3x+)
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select
+              id="streakYearFilter"
+              aria-label="Pair/Trial वर्ष फ़िल्टर"
+              class="rounded border border-violet-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-violet-950"
+            >
+              <option value="all">सभी साल (1990–2050)</option>
+            </select>
+            <select
+              id="streakMonthFilter"
+              aria-label="Pair/Trial महीना फ़िल्टर"
+              class="rounded border border-violet-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-violet-950"
+            >
+              <option value="all">सभी महीने</option>
+              <option value="01">Jan</option><option value="02">Feb</option><option value="03">Mar</option>
+              <option value="04">Apr</option><option value="05">May</option><option value="06">Jun</option>
+              <option value="07">Jul</option><option value="08">Aug</option><option value="09">Sep</option>
+              <option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
+            </select>
+            <button
+              id="streakClearHighlightBtn"
+              type="button"
+              class="rounded border border-slate-300 bg-white hover:bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+        <div id="pairTrialList" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Strict 3-Group Pattern Banner + पिछले सालों के जंप बटन -->
+      <div id="relationBanner" class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span id="relationStatusText" class="text-xs font-semibold text-slate-700">
+            कम से कम 2 ग्रुप/पीरियड एक पैटर्न दोहराएँ और 3rd ग्रुप फ़ॉलो करे, तभी लाइन कनेक्ट होगी।
+          </span>
+          <div id="prevPeriodsJumpBar" class="flex flex-wrap items-center gap-1"></div>
+        </div>
+        <div id="patternFollowSummary" class="text-[11px] text-slate-600"></div>
+      </div>
+
+      <!-- Manual Match पैनल -->
+      <div id="manualMatchPanel" class="hidden rounded-xl border border-amber-300 bg-amber-50/60 p-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-bold text-amber-950">Manual Match (खोजें नंबर के साथ Preset तुलना)</span>
+          <button id="manualClearBtn" type="button" class="rounded border border-slate-300 bg-white hover:bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+            Reset (Auto 3-Group)
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-preset="horizontal" class="manual-preset-btn rounded border border-blue-300 bg-white hover:bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 cursor-pointer">1. Horizontal</button>
+          <button type="button" data-preset="vertical" class="manual-preset-btn rounded border border-blue-300 bg-white hover:bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 cursor-pointer">2. Vertical</button>
+          <button type="button" data-preset="diagonal" class="manual-preset-btn rounded border border-blue-300 bg-white hover:bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 cursor-pointer">3. Diagonal</button>
+          <button type="button" data-preset="cross_year" class="manual-preset-btn rounded border border-blue-300 bg-white hover:bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 cursor-pointer">4. Cross-Year</button>
+          <button type="button" data-preset="same_group" class="manual-preset-btn rounded border border-blue-300 bg-white hover:bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 cursor-pointer">5. Same Group</button>
+          <button type="button" data-preset="cut5_match" class="manual-preset-btn rounded border border-blue-300 bg-white hover:bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 cursor-pointer">6. +5 Cut Equal</button>
+        </div>
+        <div id="manualMatchResult" class="text-[11px] font-medium text-slate-800"></div>
+      </div>
+
+      <div id="toastBanner" class="hidden rounded-lg border px-2.5 py-1.5 text-xs font-medium"></div>
+    </header>
+
+    <!-- 2. कॉम्पैक्ट साप्ताहिक कैलेंडर टेबल -->
+    <section class="bg-white border border-slate-300 rounded-xl shadow-sm overflow-hidden">
+      <div
+        id="quickJumpBar"
+        class="hidden bg-slate-100 border-b border-slate-300 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2"
+      >
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs font-bold text-slate-700">Jump:</span>
+          <select id="jumpMonthSelect" class="rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs font-semibold">
+            <option value="0">Jan</option><option value="1">Feb</option><option value="2">Mar</option>
+            <option value="3">Apr</option><option value="4">May</option><option value="5">Jun</option>
+            <option value="6">Jul</option><option value="7">Aug</option><option value="8">Sep</option>
+            <option value="9">Oct</option><option value="10">Nov</option><option value="11">Dec</option>
+          </select>
+          <select id="jumpYearSelect" class="rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs font-semibold"></select>
+          <button id="jumpGoBtn" type="button" class="rounded-md bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-xs font-semibold cursor-pointer">जाएं</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="jumpTodayBtn" type="button" class="rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-2 py-1 text-xs font-semibold cursor-pointer">Today</button>
+          <button id="jumpBottomBtn" type="button" class="rounded-md border border-slate-300 bg-white hover:bg-slate-200 text-slate-700 px-2 py-1 text-xs font-semibold cursor-pointer">Bottom (2050)</button>
+        </div>
+      </div>
+
+      <div id="tableScrollWrap" class="table-scroll-wrap">
+        <div id="tableCanvasStage" class="table-canvas-stage">
+          <table id="calendarTable">
+            <thead>
+              <tr>
+                <th class="col-date">Date</th>
+                <th class="col-day">Mon</th>
+                <th class="col-day">Tue</th>
+                <th class="col-day">Wed</th>
+                <th class="col-day">Thu</th>
+                <th class="col-day">Fri</th>
+                <th class="col-day">Sat</th>
+                <th class="col-day">Sun</th>
+              </tr>
+            </thead>
+            <tbody id="calendarTbody" class="font-mono"></tbody>
+          </table>
+          <svg id="relationLinesSvg" aria-hidden="true"></svg>
+        </div>
+      </div>
+
+      <div class="bg-slate-50 border-t border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+        <span id="lockRuleHint">लॉक नियम: This में हर महीने की 1 तारीख ब्लॉक है।</span>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[#d1d5db] inline-block border border-slate-400"></span> ब्लॉक</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[#fef08a] inline-block border border-amber-500"></span> 3rd-Group Pattern</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[#ede9fe] inline-block border border-violet-600"></span> Pair/Trial</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Smart Paste मॉडल -->
+  <div id="pasteModal" class="hidden fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md p-4 space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+        <h3 class="text-sm font-bold text-slate-900">डेट-वाइज़ Smart Paste</h3>
+        <button id="pasteCloseBtn" type="button" class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs text-slate-600">
+        सक्रिय सेल (<strong id="pasteStartMeta">-</strong>) से आगे की अनलॉक्ड तारीखों में 2-अंकों के नंबर क्रमशः भर जाएंगे।
+      </p>
+      <textarea
+        id="pasteTextarea"
+        rows="4"
+        placeholder="उदाहरण: 80 44 35 12 58 03"
+        class="w-full rounded-xl border border-slate-300 p-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+      ></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="pasteCancelBtn" type="button" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer">रद्द करें</button>
+        <button id="pasteApplyBtn" type="button" class="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 text-xs font-semibold cursor-pointer">पेस्ट करें</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SOURCES = ["This", "Dil", "shree Ram", "fan", "gaj", "street"];
+    const STORAGE_KEY = "pattern_group_calendar_v6";
+    const MS_PER_DAY = 24 * 60 * 60 * 1000;
+    const BASE_MONDAY_MS = Date.UTC(1990, 0, 1);
+
+    const DEFAULT_DATA = {
+      This: {
+        "1990-01-02": "80", "1990-01-03": "80", "1990-01-04": "80",
+        "1990-01-09": "44", "1990-01-16": "35", "1990-01-23": "12",
+        "1994-03-07": "35", "1994-03-24": "30", "1994-03-29": "35",
+        "2018-03-03": "73", "2018-03-20": "28", "2018-03-25": "73",
+        "2026-03-02": "26", "2026-03-19": "26", "2026-03-24": "17",
+      },
+      Dil: { "1990-01-03": "80", "1990-01-10": "27" },
+      "shree Ram": { "1990-01-04": "30", "1990-01-11": "61" },
+      fan: { "1990-01-05": "85", "1990-01-12": "44" },
+      gaj: { "1990-01-06": "03", "1990-01-13": "19" },
+      street: { "1990-01-07": "58", "1990-01-14": "72" },
+    };
+
+    let recordsBySource = loadRecords();
+    let activeSource = "This";
+    let viewMode = "single";
+    let selectedSingleYear = 1990;
+    let compareScope = "yearly";
+    let autoFillEnabled = true;
+    let linesEnabled = true;
+    let manualMatchMode = null;
+    let targetNumber = "80";
+    let cursorIso = "1990-01-02";
+
+    // Pair / Trial स्टेट
+    let streakMode = "all"; // "all" | "pair" | "trial"
+    let streakYearFilter = "all";
+    let streakMonthFilter = "all";
+    let activeStreakHighlightIsos = new Set();
+
+    // DOM refs
+    const mobileKeypadInput = document.getElementById("mobileKeypadInput");
+    const sourceSelect = document.getElementById("sourceSelect");
+    const yearSelect = document.getElementById("yearSelect");
+    const allYearsBtn = document.getElementById("allYearsBtn");
+    const compareScopeSelect = document.getElementById("compareScopeSelect");
+    const autoFillToggleBtn = document.getElementById("autoFillToggleBtn");
+    const linesToggleBtn = document.getElementById("linesToggleBtn");
+    const pasteBtn = document.getElementById("pasteBtn");
+    const deleteCellBtn = document.getElementById("deleteCellBtn");
+    const copyBtn = document.getElementById("copyBtn");
+    const backupBtn = document.getElementById("backupBtn");
+    const importBtn = document.getElementById("importBtn");
+    const importFileInput = document.getElementById("importFileInput");
+
+    const relationMatchBoxBtn = document.getElementById("relationMatchBoxBtn");
+    const matchingCountVal = document.getElementById("matchingCountVal");
+    const filledCountVal = document.getElementById("filledCountVal");
+    const pairTrialToggleBtn = document.getElementById("pairTrialToggleBtn");
+    const pairTrialCountVal = document.getElementById("pairTrialCountVal");
+    const pairTrialPanel = document.getElementById("pairTrialPanel");
+    const streakYearFilterEl = document.getElementById("streakYearFilter");
+    const streakMonthFilterEl = document.getElementById("streakMonthFilter");
+    const streakClearHighlightBtn = document.getElementById("streakClearHighlightBtn");
+    const pairTrialList = document.getElementById("pairTrialList");
+
+    const targetNumberInput = document.getElementById("targetNumberInput");
+    const groupIdBadge = document.getElementById("groupIdBadge");
+
+    const relationBanner = document.getElementById("relationBanner");
+    const relationStatusText = document.getElementById("relationStatusText");
+    const prevPeriodsJumpBar = document.getElementById("prevPeriodsJumpBar");
+    const patternFollowSummary = document.getElementById("patternFollowSummary");
+
+    const manualMatchPanel = document.getElementById("manualMatchPanel");
+    const manualClearBtn = document.getElementById("manualClearBtn");
+    const manualMatchResult = document.getElementById("manualMatchResult");
+
+    const toastBanner = document.getElementById("toastBanner");
+
+    const quickJumpBar = document.getElementById("quickJumpBar");
+    const jumpMonthSelect = document.getElementById("jumpMonthSelect");
+    const jumpYearSelect = document.getElementById("jumpYearSelect");
+    const jumpGoBtn = document.getElementById("jumpGoBtn");
+    const jumpTodayBtn = document.getElementById("jumpTodayBtn");
+    const jumpBottomBtn = document.getElementById("jumpBottomBtn");
+    const tableScrollWrap = document.getElementById("tableScrollWrap");
+    const calendarTbody = document.getElementById("calendarTbody");
+    const relationLinesSvg = document.getElementById("relationLinesSvg");
+    const lockRuleHint = document.getElementById("lockRuleHint");
+
+    const pasteModal = document.getElementById("pasteModal");
+    const pasteStartMeta = document.getElementById("pasteStartMeta");
+    const pasteTextarea = document.getElementById("pasteTextarea");
+    const pasteCloseBtn = document.getElementById("pasteCloseBtn");
+    const pasteCancelBtn = document.getElementById("pasteCancelBtn");
+    const pasteApplyBtn = document.getElementById("pasteApplyBtn");
+
+    function isDateLocked(sourceName, utcDateObj) {
+      if (sourceName === "This") return utcDateObj.getUTCDate() === 1;
+      const nextDay = new Date(utcDateObj.getTime() + MS_PER_DAY);
+      return nextDay.getUTCMonth() !== utcDateObj.getUTCMonth();
+    }
+
+    function toIso(d) {
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    }
+
+    function toShortDisplay(d) {
+      return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${String(d.getUTCFullYear()).slice(-2)}`;
+    }
+
+    function loadRecords() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(DEFAULT_DATA);
+        const parsed = JSON.parse(raw);
+        const clean = {};
+        SOURCES.forEach((src) => {
+          clean[src] = {};
+          const obj = parsed && typeof parsed[src] === "object" ? parsed[src] : {};
+          Object.entries(obj).forEach(([iso, val]) => {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && /^\d{1,2}$/.test(String(val))) {
+              const dt = new Date(`${iso}T00:00:00Z`);
+              if (!isDateLocked(src, dt)) clean[src][iso] = String(val).padStart(2, "0");
+            }
+          });
+        });
+        return clean;
+      } catch (_err) {
+        return structuredClone(DEFAULT_DATA);
+      }
+    }
+
+    function saveRecords() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(recordsBySource));
+      } catch (_err) {
+        showToast("डेटा सेव नहीं हो सका।", "error");
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(msg, type = "info") {
+      clearTimeout(toastTimer);
+      toastBanner.textContent = msg;
+      toastBanner.className = "rounded-lg border px-2.5 py-1.5 text-xs font-medium";
+      if (type === "error") toastBanner.classList.add("bg-rose-50", "border-rose-300", "text-rose-800");
+      else if (type === "success") toastBanner.classList.add("bg-emerald-50", "border-emerald-300", "text-emerald-800");
+      else toastBanner.classList.add("bg-sky-50", "border-sky-300", "text-sky-800");
+      toastBanner.classList.remove("hidden");
+      toastTimer = setTimeout(() => toastBanner.classList.add("hidden"), 2400);
+    }
+
+    function getGroupInfo(numStr) {
+      const padded = String(numStr).padStart(2, "0");
+      const d1 = parseInt(padded[0], 10);
+      const d2 = parseInt(padded[1], 10);
+      const d1Cut = (d1 + 5) % 10;
+      const d2Cut = (d2 + 5) % 10;
+      const set = new Set();
+      [d1, d1Cut].forEach((a) => {
+        [d2, d2Cut].forEach((b) => {
+          set.add(`${a}${b}`);
+          set.add(`${b}${a}`);
+        });
+      });
+      const family = Array.from(set).sort();
+      return { original: padded, groupId: family[0], family };
+    }
+
+    function getWeekAndCol(iso) {
+      const dt = new Date(`${iso}T00:00:00Z`);
+      const diffDays = Math.floor((dt.getTime() - BASE_MONDAY_MS) / MS_PER_DAY);
+      const weekIdx = Math.floor(diffDays / 7);
+      const colIdx = ((diffDays % 7) + 7) % 7;
+      return { weekIdx, colIdx, dt };
+    }
+
+    function getNextUnlockedIso(fromIso, direction = 1) {
+      let dt = new Date(`${fromIso}T00:00:00Z`);
+      const minMs = BASE_MONDAY_MS;
+      const maxMs = Date.UTC(2050, 11, 31);
+      for (let step = 0; step < 30; step++) {
+        dt = new Date(dt.getTime() + direction * MS_PER_DAY);
+        if (dt.getTime() < minMs || dt.getTime() > maxMs) break;
+        if (!isDateLocked(activeSource, dt)) return toIso(dt);
+      }
+      return fromIso;
+    }
+
+    function focusMobileKeypadForIso(iso) {
+      const dt = new Date(`${iso}T00:00:00Z`);
+      if (isDateLocked(activeSource, dt)) return;
+      cursorIso = iso;
+      mobileKeypadInput.value = "";
+      mobileKeypadInput.focus({ preventScroll: true });
+      renderSelectionOnly();
+    }
+
+    function deleteCurrentCellValue(movePrev = false) {
+      if (!cursorIso) return;
+      const srcMap = recordsBySource[activeSource] || {};
+      const hadValue = Boolean(srcMap[cursorIso]);
+      if (hadValue) {
+        delete srcMap[cursorIso];
+        saveRecords();
+        showToast(`${cursorIso} का नंबर हट गया।`, "info");
+      }
+      if (movePrev) {
+        cursorIso = getNextUnlockedIso(cursorIso, -1);
+      }
+      renderAll();
+      if (autoFillEnabled) {
+        mobileKeypadInput.value = "";
+        mobileKeypadInput.focus({ preventScroll: true });
+      }
+    }
+
+    function renderSelectionOnly() {
+      document.querySelectorAll(".active-cursor-cell").forEach((el) => el.classList.remove("active-cursor-cell"));
+      const cell = document.querySelector(`td[data-iso="${cursorIso}"]`);
+      if (cell) cell.classList.add("active-cursor-cell");
+    }
+
+    /**
+     * Pair (2x) और Trial (3x+) बिना गैप के लगातार रिपीट डिटेक्टर
+     */
+    function computePairAndTrialStreaks(srcMap) {
+      const entries = Object.entries(srcMap)
+        .filter(([iso, val]) => val && !isDateLocked(activeSource, new Date(`${iso}T00:00:00Z`)))
+        .sort((a, b) => a[0].localeCompare(b[0]));
+
+      const streaks = [];
+      let i = 0;
+      while (i < entries.length) {
+        let j = i + 1;
+        while (j < entries.length) {
+          const prevIso = entries[j - 1][0];
+          const expectedNextIso = getNextUnlockedIso(prevIso, 1);
+          if (entries[j][0] === expectedNextIso && entries[j][1] === entries[i][1]) {
+            j++;
+          } else {
+            break;
+          }
+        }
+        const len = j - i;
+        if (len >= 2) {
+          const isos = [];
+          for (let k = i; k < j; k++) isos.push(entries[k][0]);
+          const startIso = entries[i][0];
+          streaks.push({
+            year: startIso.slice(0, 4),
+            month: startIso.slice(5, 7),
+            periodKey: startIso.slice(0, 7),
+            num: entries[i][1],
+            len,
+            kind: len >= 3 ? "trial" : "pair",
+            isos,
+          });
+        }
+        i = j;
+      }
+      return streaks;
+    }
+
+    function computeStrictThreeGroupRelations(srcMap, targetNumStr) {
+      const targetGroup = getGroupInfo(targetNumStr).groupId;
+      const points = Object.entries(srcMap)
+        .filter(([iso, val]) => val && !isDateLocked(activeSource, new Date(`${iso}T00:00:00Z`)))
+        .map(([iso, val]) => {
+          const { weekIdx, colIdx, dt } = getWeekAndCol(iso);
+          const periodKey = compareScope === "monthly" ? iso.slice(0, 7) : String(dt.getUTCFullYear());
+          return { iso, val, groupId: getGroupInfo(val).groupId, weekIdx, colIdx, periodKey };
+        })
+        .sort((a, b) => a.iso.localeCompare(b.iso));
+
+      const byGroup = new Map();
+      points.forEach((p) => {
+        if (!byGroup.has(p.groupId)) byGroup.set(p.groupId, []);
+        byGroup.get(p.groupId).push(p);
+      });
+
+      const shapeOccurrences = new Map();
+      byGroup.forEach((arr, gid) => {
+        const len = Math.min(arr.length, 400);
+        for (let i = 0; i < len; i++) {
+          for (let j = i + 1; j < Math.min(len, i + 12); j++) {
+            const p1 = arr[i];
+            const p2 = arr[j];
+            const dw = p2.weekIdx - p1.weekIdx;
+            const dc = p2.colIdx - p1.colIdx;
+            if (dw === 0 && dc === 0) continue;
+            if (Math.abs(dw) > 12) continue;
+            const shapeKey = `${dw}:${dc}`;
+            if (!shapeOccurrences.has(shapeKey)) shapeOccurrences.set(shapeKey, []);
+            shapeOccurrences.get(shapeKey).push({ groupId: gid, periodKey: p1.periodKey, p1, p2 });
+          }
+        }
+      });
+
+      const qualifyingShapes = [];
+      const highlightedIsos = new Set();
+      const lines = [];
+      const matchedPeriods = new Set();
+      let followingGroupCount = 0;
+
+      shapeOccurrences.forEach((occList, shapeKey) => {
+        const distinctGroups = new Set(occList.map((o) => o.groupId));
+        const distinctPeriods = new Set(occList.map((o) => o.periodKey));
+        if (distinctGroups.size >= 3) {
+          const involvesTarget = occList.some((o) => o.groupId === targetGroup);
+          qualifyingShapes.push({
+            shapeKey,
+            groupCount: distinctGroups.size,
+            periodCount: distinctPeriods.size,
+            periods: Array.from(distinctPeriods).sort(),
+            groups: Array.from(distinctGroups),
+            involvesTarget,
+          });
+          occList.forEach((o) => {
+            if (o.groupId === targetGroup || distinctGroups.size >= 3) {
+              highlightedIsos.add(o.p1.iso);
+              highlightedIsos.add(o.p2.iso);
+              matchedPeriods.add(o.periodKey);
+              if (o.groupId === targetGroup) {
+                lines.push({ fromIso: o.p1.iso, toIso: o.p2.iso, color: "#d97706" });
+              }
+            }
+          });
+          if (involvesTarget) followingGroupCount++;
+        }
+      });
+
+      return { targetGroup, qualifyingShapes, highlightedIsos, lines, matchedPeriods: Array.from(matchedPeriods).sort(), followingGroupCount };
+    }
+
+    function computeManualMatch(srcMap) {
+      const gA = getGroupInfo(targetNumber).groupId;
+      const gB = gA;
+      const aIsos = new Set();
+      const bIsos = new Set();
+      const lines = [];
+      let pairCount = 0;
+
+      const entries = Object.entries(srcMap)
+        .filter(([iso, val]) => val && !isDateLocked(activeSource, new Date(`${iso}T00:00:00Z`)))
+        .map(([iso, val]) => ({ iso, val, gid: getGroupInfo(val).groupId, ...getWeekAndCol(iso) }));
+
+      const listA = entries.filter((e) => e.gid === gA);
+      const listB = entries;
+
+      listA.forEach((a) => {
+        listB.forEach((b) => {
+          if (a.iso === b.iso) return;
+          let hit = false;
+          if (manualMatchMode === "horizontal") hit = a.weekIdx === b.weekIdx;
+          else if (manualMatchMode === "vertical") hit = a.colIdx === b.colIdx;
+          else if (manualMatchMode === "diagonal") hit = Math.abs(a.weekIdx - b.weekIdx) === Math.abs(a.colIdx - b.colIdx);
+          else if (manualMatchMode === "cross_year") hit = a.dt.getUTCFullYear() !== b.dt.getUTCFullYear() && a.colIdx === b.colIdx;
+          else if (manualMatchMode === "same_group") hit = a.gid === b.gid;
+          else if (manualMatchMode === "cut5_match") {
+            const aCut = String((parseInt(a.val[0], 10) + 5) % 10) + String((parseInt(a.val[1], 10) + 5) % 10);
+            hit = aCut === b.val;
+          }
+          if (hit && pairCount < 80) {
+            pairCount++;
+            aIsos.add(a.iso);
+            bIsos.add(b.iso);
+            lines.push({ fromIso: a.iso, toIso: b.iso, color: "#db2777" });
+          }
+        });
+      });
+
+      return { gA, gB, aIsos, bIsos, lines, pairCount };
+    }
+
+    function populateYearOptions() {
+      const f1 = document.createDocumentFragment();
+      const f2 = document.createDocumentFragment();
+      const f3 = document.createDocumentFragment();
+      for (let y = 1990; y <= 2050; y++) {
+        const o1 = document.createElement("option"); o1.value = String(y); o1.textContent = String(y); f1.appendChild(o1);
+        const o2 = document.createElement("option"); o2.value = String(y); o2.textContent = String(y); f2.appendChild(o2);
+        const o3 = document.createElement("option"); o3.value = String(y); o3.textContent = String(y); f3.appendChild(o3);
+      }
+      yearSelect.innerHTML = ""; yearSelect.appendChild(f1); yearSelect.value = String(selectedSingleYear);
+      jumpYearSelect.innerHTML = ""; jumpYearSelect.appendChild(f2);
+      const now = new Date();
+      jumpYearSelect.value = String(Math.min(2050, Math.max(1990, now.getFullYear())));
+      jumpMonthSelect.value = String(now.getMonth());
+      streakYearFilterEl.innerHTML = `<option value="all">सभी साल (1990–2050)</option>`;
+      streakYearFilterEl.appendChild(f3);
+    }
+
+    function jumpToPeriodKey(periodKey) {
+      const parts = periodKey.split("-");
+      const y = Math.min(2050, Math.max(1990, parseInt(parts[0], 10) || 1990));
+      const m = parts[1] ? Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1)) : 0;
+      if (viewMode === "single") {
+        selectedSingleYear = y;
+        yearSelect.value = String(y);
+        renderAll();
+        return;
+      }
+      const targetUtc = Date.UTC(y, m, 1);
+      const weekIdx = Math.max(0, Math.floor((targetUtc - BASE_MONDAY_MS) / (7 * MS_PER_DAY)));
+      const rowEl = document.getElementById(`week-row-${weekIdx}`);
+      if (rowEl) {
+        tableScrollWrap.scrollTo({ top: Math.max(0, rowEl.offsetTop - 36), behavior: "smooth" });
+        rowEl.classList.remove("jump-highlight");
+        void rowEl.offsetWidth;
+        rowEl.classList.add("jump-highlight");
+      }
+    }
+
+    function drawRelationLines(lines) {
+      relationLinesSvg.innerHTML = "";
+      if (!linesEnabled || !lines.length) return;
+      const stageRect = document.getElementById("tableCanvasStage").getBoundingClientRect();
+      if (!stageRect.width || !stageRect.height) return;
+      relationLinesSvg.setAttribute("viewBox", `0 0 ${stageRect.width} ${stageRect.height}`);
+
+      lines.slice(0, 60).forEach((ln) => {
+        const el1 = document.querySelector(`td[data-iso="${ln.fromIso}"]`);
+        const el2 = document.querySelector(`td[data-iso="${ln.toIso}"]`);
+        if (!el1 || !el2) return;
+        const r1 = el1.getBoundingClientRect();
+        const r2 = el2.getBoundingClientRect();
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", String(r1.left - stageRect.left + r1.width / 2));
+        line.setAttribute("y1", String(r1.top - stageRect.top + r1.height / 2));
+        line.setAttribute("x2", String(r2.left - stageRect.left + r2.width / 2));
+        line.setAttribute("y2", String(r2.top - stageRect.top + r2.height / 2));
+        line.setAttribute("stroke", ln.color || "#d97706");
+        line.setAttribute("stroke-width", "1.75");
+        line.setAttribute("stroke-opacity", "0.85");
+        relationLinesSvg.appendChild(line);
+      });
+    }
+
+    function renderAll() {
+      const srcMap = recordsBySource[activeSource] || {};
+      const targetInfo = getGroupInfo(targetNumber);
+      groupIdBadge.textContent = `G:${targetInfo.groupId}`;
+
+      // Pair / Trial फ़िल्टर व सूची
+      const allStreaks = computePairAndTrialStreaks(srcMap);
+      const filteredStreaks = allStreaks.filter((s) => {
+        if (streakMode === "pair" && s.kind !== "pair") return false;
+        if (streakMode === "trial" && s.kind !== "trial") return false;
+        if (streakYearFilter !== "all" && s.year !== streakYearFilter) return false;
+        if (streakMonthFilter !== "all" && s.month !== streakMonthFilter) return false;
+        return true;
+      });
+      pairTrialCountVal.textContent = String(filteredStreaks.length);
+
+      pairTrialList.innerHTML = filteredStreaks.length
+        ? filteredStreaks
+            .slice(0, 24)
+            .map((s) => {
+              const label = s.kind === "trial" ? `Trial (${s.len})` : "Pair (2)";
+              return `<button type="button" onclick="selectStreakItem('${s.periodKey}', '${s.isos.join(",")}')" class="rounded border border-violet-300 bg-white hover:bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-950 cursor-pointer">${s.periodKey} · <strong>${s.num}</strong> · ${label}</button>`;
+            })
+            .join("")
+        : `<span class="text-[11px] text-slate-500">इस Year/Month में कोई Pair या Trial नहीं मिला।</span>`;
+
+      const rel = computeStrictThreeGroupRelations(srcMap, targetNumber);
+      let manual = null;
+      if (manualMatchMode) {
+        manual = computeManualMatch(srcMap);
+        matchingCountVal.textContent = String(manual.pairCount);
+        manualMatchResult.textContent = `Preset "${manualMatchMode}" · Grp ${manual.gA} ↔ Grp ${manual.gB}: ${manual.pairCount} मैच मिले।`;
+      } else {
+        matchingCountVal.textContent = String(rel.qualifyingShapes.length);
+        manualMatchResult.textContent = "";
+      }
+
+      const filledCount = Object.keys(srcMap).filter((iso) => !isDateLocked(activeSource, new Date(`${iso}T00:00:00Z`))).length;
+      filledCountVal.textContent = String(filledCount);
+
+      if (rel.qualifyingShapes.length > 0) {
+        relationBanner.className = "rounded-lg border border-amber-400 bg-amber-50 px-2.5 py-2 space-y-1.5";
+        relationStatusText.textContent = rel.followingGroupCount > 0
+          ? `3rd ग्रुप (G:${rel.targetGroup}) इस पैटर्न को फ़ॉलो कर रहा है! (${rel.qualifyingShapes.length} पैटर्न, ${compareScope === "monthly" ? "Monthly" : "Yearly"})`
+          : `पिछली बार भी ऐसे रिलेशन बना है (${rel.qualifyingShapes.length} पैटर्न कम से कम 3 ग्रुप में मैच)।`;
+        patternFollowSummary.textContent = rel.qualifyingShapes
+          .slice(0, 4)
+          .map((q) => `Shape ${q.shapeKey} → Groups [${q.groups.join(", ")}] in ${q.periods.join(", ")}`)
+          .join("  |  ");
+
+        prevPeriodsJumpBar.innerHTML = rel.matchedPeriods
+          .slice(0, 6)
+          .map((p) => `<button type="button" onclick="jumpToPeriodKey('${p}')" class="rounded border border-amber-400 bg-white hover:bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950 cursor-pointer">${p}</button>`)
+          .join("");
+      } else {
+        relationBanner.className = "rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 space-y-1";
+        relationStatusText.textContent = "अभी किसी पैटर्न में 3 अलग-अलग ग्रुप पूरे नहीं हुए हैं (लाइनें तब दिखेंगी जब 2 ग्रुप दोहराएँ और 3rd फ़ॉलो करे)।";
+        patternFollowSummary.textContent = "";
+        prevPeriodsJumpBar.innerHTML = "";
+      }
+
+      quickJumpBar.classList.toggle("hidden", viewMode !== "all");
+      lockRuleHint.textContent = activeSource === "This"
+        ? "लॉक नियम: This में हर महीने की 1 तारीख ब्लॉक (ग्रे) है।"
+        : `लॉक नियम: ${activeSource} में हर महीने की आख़िरी तारीख ब्लॉक (ग्रे) है।`;
+
+      const startYear = viewMode === "single" ? selectedSingleYear : 1990;
+      const endYear = viewMode === "single" ? selectedSingleYear : 2050;
+      const startWeekIdx = Math.max(0, Math.floor((Date.UTC(startYear, 0, 1) - BASE_MONDAY_MS) / (7 * MS_PER_DAY)));
+      const endWeekIdx = Math.floor((Date.UTC(endYear, 11, 31) - BASE_MONDAY_MS) / (7 * MS_PER_DAY));
+
+      const rowsHtml = [];
+      for (let w = startWeekIdx; w <= endWeekIdx; w++) {
+        const weekStartMs = BASE_MONDAY_MS + w * 7 * MS_PER_DAY;
+        const weekStartDate = new Date(weekStartMs);
+        let tds = `<td class="col-date">${toShortDisplay(weekStartDate)}</td>`;
+
+        for (let d = 0; d < 7; d++) {
+          const dayObj = new Date(weekStartMs + d * MS_PER_DAY);
+          const iso = toIso(dayObj);
+          if (isDateLocked(activeSource, dayObj)) {
+            tds += `<td class="col-day locked-cell" aria-disabled="true"></td>`;
+            continue;
+          }
+
+          const val = srcMap[iso] || "";
+          let cls = "col-day bg-white hover:bg-sky-50 text-slate-900 cursor-pointer";
+
+          if (activeStreakHighlightIsos.has(iso)) {
+            cls = "col-day streak-filter-cell cursor-pointer";
+          } else if (manual) {
+            if (manual.aIsos.has(iso)) cls = "col-day manual-a-cell cursor-pointer";
+            else if (manual.bIsos.has(iso)) cls = "col-day manual-b-cell cursor-pointer";
+          } else if (val && rel.highlightedIsos.has(iso)) {
+            cls = "col-day rel-match-cell cursor-pointer";
+          }
+
+          if (iso === cursorIso) cls += " active-cursor-cell";
+
+          tds += `<td class="${cls}" data-iso="${iso}" onclick="onCellTap('${iso}')">${val}</td>`;
+        }
+        rowsHtml.push(`<tr id="week-row-${w}">${tds}</tr>`);
+      }
+
+      calendarTbody.innerHTML = rowsHtml.join("");
+
+      requestAnimationFrame(() => {
+        drawRelationLines(manual ? manual.lines : rel.lines);
+      });
+    }
+
+    window.selectStreakItem = function (periodKey, isoCsv) {
+      activeStreakHighlightIsos = new Set(isoCsv.split(",").filter(Boolean));
+      jumpToPeriodKey(periodKey);
+      renderAll();
+    };
+
+    window.onCellTap = function (iso) {
+      cursorIso = iso;
+      if (autoFillEnabled) {
+        focusMobileKeypadForIso(iso);
+      } else {
+        renderSelectionOnly();
+      }
+    };
+
+    mobileKeypadInput.addEventListener("input", () => {
+      if (!autoFillEnabled || !cursorIso) return;
+      const digits = mobileKeypadInput.value.replace(/\D/g, "").slice(0, 2);
+      if (digits.length === 2) {
+        if (!recordsBySource[activeSource]) recordsBySource[activeSource] = {};
+        recordsBySource[activeSource][cursorIso] = digits;
+        saveRecords();
+        cursorIso = getNextUnlockedIso(cursorIso, 1);
+        mobileKeypadInput.value = "";
+        renderAll();
+        mobileKeypadInput.focus({ preventScroll: true });
+      }
+    });
+
+    mobileKeypadInput.addEventListener("keydown", (e) => {
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        deleteCurrentCellValue(true);
+      }
+    });
+
+    deleteCellBtn.addEventListener("click", () => {
+      deleteCurrentCellValue(false);
+    });
+
+    pairTrialToggleBtn.addEventListener("click", () => {
+      pairTrialPanel.classList.toggle("hidden");
+    });
+
+    document.querySelectorAll(".streak-mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        streakMode = btn.getAttribute("data-streak-mode") || "all";
+        document.querySelectorAll(".streak-mode-btn").forEach((b) => {
+          const active = b.getAttribute("data-streak-mode") === streakMode;
+          b.className = active
+            ? "streak-mode-btn rounded border border-violet-500 bg-violet-600 text-white px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+            : "streak-mode-btn rounded border border-violet-300 bg-white hover:bg-violet-100 text-violet-900 px-2 py-0.5 text-[11px] font-semibold cursor-pointer";
+        });
+        renderAll();
+      });
+    });
+
+    streakYearFilterEl.addEventListener("change", () => {
+      streakYearFilter = streakYearFilterEl.value;
+      if (streakYearFilter !== "all") {
+        selectedSingleYear = parseInt(streakYearFilter, 10) || selectedSingleYear;
+        yearSelect.value = String(selectedSingleYear);
+      }
+      renderAll();
+    });
+
+    streakMonthFilterEl.addEventListener("change", () => {
+      streakMonthFilter = streakMonthFilterEl.value;
+      renderAll();
+    });
+
+    streakClearHighlightBtn.addEventListener("click", () => {
+      activeStreakHighlightIsos.clear();
+      streakYearFilter = "all";
+      streakMonthFilter = "all";
+      streakYearFilterEl.value = "all";
+      streakMonthFilterEl.value = "all";
+      renderAll();
+    });
+
+    sourceSelect.addEventListener("change", () => { activeSource = sourceSelect.value; activeStreakHighlightIsos.clear(); renderAll(); });
+    yearSelect.addEventListener("change", () => {
+      selectedSingleYear = parseInt(yearSelect.value, 10) || 1990;
+      viewMode = "single";
+      renderAll();
+    });
+    allYearsBtn.addEventListener("click", () => { viewMode = "all"; renderAll(); });
+    compareScopeSelect.addEventListener("change", () => { compareScope = compareScopeSelect.value; renderAll(); });
+
+    autoFillToggleBtn.addEventListener("click", () => {
+      autoFillEnabled = !autoFillEnabled;
+      autoFillToggleBtn.textContent = `Auto-Fill: ${autoFillEnabled ? "ON" : "OFF"}`;
+      autoFillToggleBtn.className = autoFillEnabled
+        ? "rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
+        : "rounded-lg bg-slate-500 hover:bg-slate-600 text-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer";
+    });
+
+    linesToggleBtn.addEventListener("click", () => {
+      linesEnabled = !linesEnabled;
+      linesToggleBtn.textContent = `Lines: ${linesEnabled ? "ON" : "OFF"}`;
+      renderAll();
+    });
+
+    targetNumberInput.addEventListener("input", () => {
+      const clean = targetNumberInput.value.replace(/\D/g, "").slice(0, 2);
+      targetNumberInput.value = clean;
+      targetNumber = clean.padStart(2, "0") || "00";
+      renderAll();
+    });
+
+    relationMatchBoxBtn.addEventListener("click", () => {
+      manualMatchPanel.classList.toggle("hidden");
+    });
+
+    document.querySelectorAll(".manual-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        manualMatchMode = btn.getAttribute("data-preset");
+        renderAll();
+      });
+    });
+
+    manualClearBtn.addEventListener("click", () => {
+      manualMatchMode = null;
+      renderAll();
+    });
+
+    jumpGoBtn.addEventListener("click", () => jumpToPeriodKey(`${jumpYearSelect.value}-${String(parseInt(jumpMonthSelect.value, 10) + 1).padStart(2, "0")}`));
+    jumpTodayBtn.addEventListener("click", () => {
+      const now = new Date();
+      jumpToPeriodKey(`${Math.min(2050, Math.max(1990, now.getFullYear()))}-${String(now.getMonth() + 1).padStart(2, "0")}`);
+    });
+    jumpBottomBtn.addEventListener("click", () => jumpToPeriodKey("2050-12"));
+
+    pasteBtn.addEventListener("click", () => {
+      pasteStartMeta.textContent = `${activeSource} · ${cursorIso}`;
+      pasteTextarea.value = "";
+      pasteModal.classList.remove("hidden");
+      pasteTextarea.focus();
+    });
+    pasteCloseBtn.addEventListener("click", () => pasteModal.classList.add("hidden"));
+    pasteCancelBtn.addEventListener("click", () => pasteModal.classList.add("hidden"));
+    pasteApplyBtn.addEventListener("click", () => {
+      const tokens = pasteTextarea.value.match(/\d{1,2}/g) || [];
+      if (!tokens.length) return;
+      let curr = cursorIso;
+      if (isDateLocked(activeSource, new Date(`${curr}T00:00:00Z`))) curr = getNextUnlockedIso(curr, 1);
+      if (!recordsBySource[activeSource]) recordsBySource[activeSource] = {};
+      tokens.forEach((tok, idx) => {
+        if (idx > 0) curr = getNextUnlockedIso(curr, 1);
+        recordsBySource[activeSource][curr] = tok.padStart(2, "0");
+      });
+      saveRecords();
+      pasteModal.classList.add("hidden");
+      renderAll();
+      showToast(`${tokens.length} नंबर डेट-वाइज़ पेस्ट हो गए।`, "success");
+    });
+
+    copyBtn.addEventListener("click", () => {
+      const map = recordsBySource[activeSource] || {};
+      const text = Object.entries(map).sort().map(([k, v]) => `${k}: ${v}`).join("\n");
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast("कॉपी हो गया।", "success");
+    });
+
+    backupBtn.addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify({ sources: recordsBySource }, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "pattern-calendar-backup.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    importBtn.addEventListener("click", () => importFileInput.click());
+    importFileInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || "{}"));
+          if (parsed.sources) {
+            recordsBySource = parsed.sources;
+            saveRecords();
+            renderAll();
+            showToast("Backup Import हो गया।", "success");
+          }
+        } catch (_err) {
+          showToast("अमान्य JSON।", "error");
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    tableScrollWrap.addEventListener("scroll", () => {
+      if (linesEnabled && !manualMatchMode) {
+        const rel = computeStrictThreeGroupRelations(recordsBySource[activeSource] || {}, targetNumber);
+        drawRelationLines(rel.lines);
+      }
+    });
+
+    window.addEventListener("resize", () => renderAll());
+
+    populateYearOptions();
+    renderAll();
+  </script>
+</body>
+</html>
+```
